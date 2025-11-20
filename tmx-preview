@@ -1,0 +1,108 @@
+#!/usr/bin/env sh
+# tmx-preview: render a scaled preview of a tmux session's active window
+# Shows all panes in their layout with captured content
+
+set -eu
+
+SESSION="$1"
+
+# Handle the special create case
+if [ "$SESSION" = "[+ ] Create new session" ]; then
+  printf "Create a new tmux session in: %s\n\n" "$PWD"
+  printf "Press Enter to name it.\n"
+  exit 0
+fi
+
+# Check if session exists
+tmux has-session -t "$SESSION" 2>/dev/null || {
+  echo "Session '$SESSION' not found."
+  exit 0
+}
+
+# Get preview dimensions
+PREVIEW_WIDTH=${FZF_PREVIEW_COLUMNS:-80}
+PREVIEW_HEIGHT=${FZF_PREVIEW_LINES:-30}
+
+# Show header with session info
+printf "\033[1;36mSession: %s\033[0m\n" "$SESSION"
+tmux list-windows -t "$SESSION" -F "  #{window_index}: #{window_name}#{?window_active, \033[1;32m[active]\033[0m,} [#{window_panes} panes]" 2>/dev/null
+printf "\n"
+
+# Get window dimensions
+WINDOW_WIDTH=$(tmux display-message -p -t "$SESSION" '#{window_width}' 2>/dev/null || echo 80)
+WINDOW_HEIGHT=$(tmux display-message -p -t "$SESSION" '#{window_height}' 2>/dev/null || echo 24)
+
+# Get layout info
+LAYOUT=$(tmux display-message -p -t "$SESSION" '#{window_layout}' 2>/dev/null || echo "")
+
+printf "\033[1mActive Window Layout\033[0m (%dx%d scaled to preview)\n" "$WINDOW_WIDTH" "$WINDOW_HEIGHT"
+printf "═%.0s" $(seq 1 $((PREVIEW_WIDTH < 80 ? PREVIEW_WIDTH : 80)))
+printf "\n\n"
+
+# Get pane information
+PANE_INFO=$(tmux list-panes -t "$SESSION" -F "#{pane_id}|#{pane_width}|#{pane_height}|#{pane_left}|#{pane_top}|#{pane_active}|#{pane_current_command}" 2>/dev/null || {
+  echo "No panes found."
+  exit 0
+})
+
+# Calculate how many lines to show per pane based on number of panes
+PANE_COUNT=$(echo "$PANE_INFO" | wc -l)
+# Reserve space for headers and borders
+AVAILABLE_HEIGHT=$((PREVIEW_HEIGHT - 8))
+LINES_PER_PANE=$((AVAILABLE_HEIGHT / PANE_COUNT))
+# Minimum 5 lines per pane, maximum 20
+[ "$LINES_PER_PANE" -lt 5 ] && LINES_PER_PANE=5
+[ "$LINES_PER_PANE" -gt 20 ] && LINES_PER_PANE=20
+
+# Calculate scale factor for width display
+SCALE_FACTOR=$(awk -v pw="$PREVIEW_WIDTH" -v ww="$WINDOW_WIDTH" 'BEGIN {printf "%.2f", (pw-4) / ww}')
+
+# Process each pane
+echo "$PANE_INFO" | while IFS='|' read -r pane_id pane_width pane_height pane_left pane_top pane_active pane_cmd; do
+  # Calculate scaled dimensions for display
+  SCALED_WIDTH=$(awk -v w="$pane_width" -v s="$SCALE_FACTOR" 'BEGIN {printf "%.0f", w * s}')
+
+  # Visual indicators based on position and activity
+  if [ "$pane_active" = "1" ]; then
+    # Active pane - use bold borders
+    printf "\n\033[1;32m┏"
+    printf "━%.0s" $(seq 1 $((SCALED_WIDTH < PREVIEW_WIDTH-4 ? SCALED_WIDTH : PREVIEW_WIDTH-4)))
+    printf "┓\033[0m\n"
+    printf "\033[1;32m┃\033[0m \033[1mPane %s\033[0m @ col %d (active) - %s [%dx%d]\n" \
+      "$pane_id" "$pane_left" "$pane_cmd" "$pane_width" "$pane_height"
+    printf "\033[1;32m┣"
+    printf "━%.0s" $(seq 1 $((SCALED_WIDTH < PREVIEW_WIDTH-4 ? SCALED_WIDTH : PREVIEW_WIDTH-4)))
+    printf "┫\033[0m\n"
+  else
+    # Inactive pane - use normal borders
+    printf "\n┌"
+    printf "─%.0s" $(seq 1 $((SCALED_WIDTH < PREVIEW_WIDTH-4 ? SCALED_WIDTH : PREVIEW_WIDTH-4)))
+    printf "┐\n"
+    printf "│ Pane %s @ col %d - %s [%dx%d]\n" \
+      "$pane_id" "$pane_left" "$pane_cmd" "$pane_width" "$pane_height"
+    printf "├"
+    printf "─%.0s" $(seq 1 $((SCALED_WIDTH < PREVIEW_WIDTH-4 ? SCALED_WIDTH : PREVIEW_WIDTH-4)))
+    printf "┤\n"
+  fi
+
+  # Capture pane content with ANSI colors
+  tmux capture-pane -ep -t "$pane_id" -S -${LINES_PER_PANE} 2>/dev/null | head -n "$LINES_PER_PANE" | while IFS= read -r line || [ -n "$line" ]; do
+    # Truncate to scaled width
+    DISPLAY_WIDTH=$((SCALED_WIDTH < PREVIEW_WIDTH-4 ? SCALED_WIDTH : PREVIEW_WIDTH-4))
+    # Preserve ANSI but truncate visible characters
+    printf "%s\n" "$line" | cut -c1-${DISPLAY_WIDTH}
+  done
+
+  # Bottom border
+  if [ "$pane_active" = "1" ]; then
+    printf "\033[1;32m┗"
+    printf "━%.0s" $(seq 1 $((SCALED_WIDTH < PREVIEW_WIDTH-4 ? SCALED_WIDTH : PREVIEW_WIDTH-4)))
+    printf "┛\033[0m\n"
+  else
+    printf "└"
+    printf "─%.0s" $(seq 1 $((SCALED_WIDTH < PREVIEW_WIDTH-4 ? SCALED_WIDTH : PREVIEW_WIDTH-4)))
+    printf "┘\n"
+  fi
+done
+
+exit 0

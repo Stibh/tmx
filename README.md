@@ -20,9 +20,9 @@ Press **Ctrl-D** to attach and detach other clients.
 brew install tmux fzf
 ```
 
-Copy the `tmx` script into your `~/bin` directory and make it executable:
+Copy both the `tmx` and `tmx-preview` scripts into your `~/bin` directory and make them executable:
 ```bash
-chmod +x ~/bin/tmx
+chmod +x ~/bin/tmx ~/bin/tmx-preview
 ```
 
 Ensure `~/bin` is in your PATH (most Oh My Zsh setups already include it).
@@ -54,10 +54,10 @@ From any terminal (not already in tmux), run:
 tmx
 ```
 
-Use the arrow keys or type to filter.  
-- **Enter** attaches to the selected session.  
-- **Ctrl-D** steals the session (detaches others, then attaches you).  
-- The preview pane lists windows/panes for the highlighted session and falls back to the last 200 lines of its active pane if window metadata is unavailable.
+Use the arrow keys or type to filter.
+- **Enter** attaches to the selected session.
+- **Ctrl-D** steals the session (detaches others, then attaches you).
+- The preview pane shows a live preview of all panes in the active window, displaying their layout and current content. The active pane is highlighted with green borders.
 
 If no sessions exist:
 ```bash
